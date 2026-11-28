@@ -49,8 +49,8 @@ def load_sales(file_name):
 
     valid_rows = []
 
-    # CSV line numbering starts at 1 for the header, so data starts at row 2.
-    for row_number, (_, row) in enumerate(df.iterrows(), start=2):
+    # Report row numbers among data records (header is not counted).
+    for row_number, (_, row) in enumerate(df.iterrows(), start=1):
         amount = pd.to_numeric(row["Amount"], errors="coerce")
 
         if pd.isna(amount):
