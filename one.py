@@ -11,7 +11,7 @@ REQUIRED_COLUMNS = [
 
 
 def load_sales(file_name):
-    """Read and clean sales data from CSV."""
+    """Read and clean sales data from CSV with row-level validation."""
 
     path = Path(file_name)
 
@@ -20,7 +20,13 @@ def load_sales(file_name):
         return None
 
     try:
-        df = pd.read_csv(path, on_bad_lines="skip")
+        # Keep raw values so invalid entries such as 'abc' can be reported.
+        df = pd.read_csv(
+            path,
+            dtype=str,
+            keep_default_na=False,
+            on_bad_lines="skip"
+        )
     except Exception as error:
         print("Error reading CSV:", error)
         return None
@@ -38,44 +44,54 @@ def load_sales(file_name):
 
     df = df[REQUIRED_COLUMNS].copy()
 
-    # Clean text columns
     for col in ["Date", "Product", "Region"]:
         df[col] = df[col].astype("string").str.strip()
 
-    # Convert numeric columns
-    df["Quantity"] = pd.to_numeric(
-        df["Quantity"], errors="coerce"
-    )
+    valid_rows = []
 
-    df["Amount"] = pd.to_numeric(
-        df["Amount"], errors="coerce"
-    )
+    # CSV line numbering starts at 1 for the header, so data starts at row 2.
+    for row_number, (_, row) in enumerate(df.iterrows(), start=2):
+        amount = pd.to_numeric(row["Amount"], errors="coerce")
 
-    # Remove invalid and incomplete rows
-    before = len(df)
+        if pd.isna(amount):
+            print(
+                f"Row {row_number} skipped: "
+                f"invalid Amount '{row['Amount']}'"
+            )
+            continue
 
-    df = df.dropna(subset=REQUIRED_COLUMNS)
+        quantity = pd.to_numeric(row["Quantity"], errors="coerce")
 
-    df = df[
-        (df["Date"] != "") &
-        (df["Product"] != "") &
-        (df["Region"] != "")
-    ]
+        if pd.isna(quantity):
+            print(
+                f"Row {row_number} skipped: "
+                f"invalid Quantity '{row['Quantity']}'"
+            )
+            continue
 
-    # Remove duplicate records
-    df = df.drop_duplicates().copy()
+        if not row["Date"] or not row["Product"] or not row["Region"]:
+            print(f"Row {row_number} skipped: missing required data")
+            continue
 
-    skipped = before - len(df)
+        cleaned_row = row.copy()
+        cleaned_row["Quantity"] = quantity
+        cleaned_row["Amount"] = amount
+        valid_rows.append(cleaned_row)
 
-    if skipped > 0:
-        print(f"Rows skipped: {skipped}")
-
-    if df.empty:
+    if not valid_rows:
         print("No valid sales records found.")
         return None
 
-    return df
+    cleaned_df = pd.DataFrame(valid_rows, columns=REQUIRED_COLUMNS)
 
+    # Remove duplicate records after validating the rows.
+    cleaned_df = cleaned_df.drop_duplicates().copy()
+
+    if cleaned_df.empty:
+        print("No valid sales records found.")
+        return None
+
+    return cleaned_df
 
 def sales_summary(df):
 
